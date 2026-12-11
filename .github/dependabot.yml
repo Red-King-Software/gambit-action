@@ -1,0 +1,10 @@
+version: 2
+updates:
+  # The actions in action.yml and in the workflows, pinned to commits.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']

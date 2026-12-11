@@ -1,0 +1,119 @@
+name: Test
+
+# Runs the action against a local test page with Gambit built from its main branch, on Linux and
+# Windows: once within its limits and once over them. No real store is measured, so the public
+# logs never hold a store's results.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: node --test "test/**/*.test.mjs"
+
+  action:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Red-King-Software/gambit
+          path: gambit-src
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Pack Gambit from main
+        id: pack
+        shell: bash
+        working-directory: gambit-src
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          file=$(npm pack --silent --pack-destination "$RUNNER_TEMP")
+          echo "spec=file:$RUNNER_TEMP/$file" >> "$GITHUB_OUTPUT"
+      - name: Serve the test page
+        shell: bash
+        run: |
+          python=$(command -v python3 || command -v python)
+          nohup "$python" -m http.server 8765 --directory test/site > "$RUNNER_TEMP/server.log" 2>&1 &
+          for _ in $(seq 1 30); do curl -sf http://127.0.0.1:8765/ > /dev/null && exit 0; sleep 1; done
+          cat "$RUNNER_TEMP/server.log"
+          exit 1
+
+      - name: Within the limits
+        id: within
+        uses: ./
+        with:
+          url: http://127.0.0.1:8765/
+          version: ${{ steps.pack.outputs.spec }}
+          budget: share=100%
+          artifact-name: within-${{ matrix.os }}
+      - name: Over the limits, in Spanish
+        id: over
+        continue-on-error: true
+        uses: ./
+        with:
+          url: http://127.0.0.1:8765/
+          version: ${{ steps.pack.outputs.spec }}
+          fail-on: heavy
+          lang: es
+          artifact-name: over-${{ matrix.os }}
+      - name: Invalid input
+        id: invalid
+        continue-on-error: true
+        uses: ./
+        with:
+          url: http://127.0.0.1:8765/
+          version: ${{ steps.pack.outputs.spec }}
+          budget: speed=fast
+          upload-reports: 'false'
+
+      - name: Check the outputs
+        shell: bash
+        env:
+          WITHIN: ${{ toJSON(steps.within.outputs) }}
+          OVER: ${{ toJSON(steps.over.outputs) }}
+          OVER_OUTCOME: ${{ steps.over.outcome }}
+          INVALID: ${{ toJSON(steps.invalid.outputs) }}
+          INVALID_OUTCOME: ${{ steps.invalid.outcome }}
+        run: |
+          node --input-type=module -e '
+            const within = JSON.parse(process.env.WITHIN);
+            const over = JSON.parse(process.env.OVER);
+            const invalid = JSON.parse(process.env.INVALID);
+            const checks = [
+              ["within: exit code 0", within["exit-code"] === "0"],
+              ["within: passed", within.passed === "true"],
+              ["within: report folder", within["report-dir"] !== ""],
+              ["over: step failed", process.env.OVER_OUTCOME === "failure"],
+              ["over: exit code 3", over["exit-code"] === "3"],
+              ["over: not passed", over.passed === "false"],
+              ["over: too heavy", over.verdict === "too-heavy"],
+              ["invalid: step failed", process.env.INVALID_OUTCOME === "failure"],
+              ["invalid: exit code 2", invalid["exit-code"] === "2"],
+            ];
+            for (const [name, ok] of checks) console.log(`${ok ? "ok" : "FAILED"}  ${name}`);
+            if (checks.some(([, ok]) => !ok)) process.exit(1);
+          '

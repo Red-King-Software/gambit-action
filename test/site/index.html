@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Test page for the Gambit action</title>
+<script>var Shopify = Shopify || {};
+Shopify.shop = "gambit-action-test.myshopify.com";
+Shopify.theme = {"name":"Test","id":1,"schema_name":"Test theme","schema_version":"1.0.0","role":"main"};
+</script>
+<script src="http://localhost:8765/slow-test-app.js"></script>
+</head>
+<body>
+<h1>Test page</h1>
+<p>A page for testing the Gambit action. It is not a store: it only looks like one to Gambit, and it loads a script from another host (localhost) that keeps the processor busy, which Gambit counts as a third-party tag.</p>
+</body>
+</html>
