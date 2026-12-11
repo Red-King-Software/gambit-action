@@ -1,0 +1,23 @@
+# Measures the store every night, and the run fails when an app or tag gets very heavy or apps and
+# tags take half of the processor time, so GitHub lets you know.
+name: Store speed
+
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gambit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: Red-King-Software/gambit-action@v1
+        with:
+          url: yourstore.com
+          pages: true
+          fail-on: very-heavy
+          budget: share=50%

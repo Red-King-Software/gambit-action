@@ -1,0 +1,97 @@
+name: Gambit Shopify app check
+description: Find which apps slow down a Shopify store, keep the reports and fail the check when apps go over a budget.
+author: Red King Software
+branding:
+  icon: zap
+  color: red
+
+inputs:
+  url:
+    description: Address of the store or of a page. For several pages of one store, one address per line.
+    required: true
+  pages:
+    description: Also measure a collection and a product found on the store (true or false).
+    default: 'false'
+  device:
+    description: Lighthouse profile to measure with, mobile, desktop or both.
+    default: mobile
+  fail-on:
+    description: Fail when an app or tag weighs this much or more, a-bit-heavy, heavy or very-heavy. Empty to never fail on weight.
+    default: ''
+  budget:
+    description: Fail when all apps and tags together go over these limits, such as time=1s,data=500kb,share=25%. Empty for no limits.
+    default: ''
+  lang:
+    description: Language of the reports and the job summary, en or es.
+    default: en
+  version:
+    description: Gambit version from npm, such as 0.4.0 or latest.
+    default: 0.4.0
+  upload-reports:
+    description: Keep the HTML and JSON reports as an artifact of the run (true or false).
+    default: 'true'
+  artifact-name:
+    description: Name of that artifact. Change it when the action runs more than once in a workflow.
+    default: gambit-report
+
+outputs:
+  verdict:
+    description: The worst verdict among the pages measured, too-heavy, heavy or light. Empty if nothing was measured.
+    value: ${{ steps.run.outputs.verdict }}
+  passed:
+    description: With fail-on or budget, true if nothing went over and false if something did. Empty without limits.
+    value: ${{ steps.run.outputs.passed }}
+  exit-code:
+    description: Gambit's exit code, 0 done, 1 the measurement failed, 2 invalid inputs, 3 over budget.
+    value: ${{ steps.run.outputs.exit-code }}
+  report-dir:
+    description: Folder with the HTML and JSON reports.
+    value: ${{ steps.run.outputs.report-dir }}
+
+runs:
+  using: composite
+  steps:
+    - id: node
+      shell: bash
+      run: |
+        if node -e "const [a, b] = process.versions.node.split('.').map(Number); process.exit(a > 22 || (a === 22 && b >= 19) ? 0 : 1)" 2>/dev/null; then
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+        fi
+    - if: steps.node.outputs.ready != 'true'
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: 24
+    - id: install
+      shell: bash
+      env:
+        GAMBIT_VERSION: ${{ inputs.version }}
+      run: |
+        prefix="$RUNNER_TEMP/gambit-action-$GITHUB_RUN_ID-$RANDOM"
+        mkdir -p "$prefix"
+        npm install --prefix "$prefix" --no-save --no-audit --no-fund --loglevel=error "@red-king-software/gambit@${GAMBIT_VERSION:-latest}"
+        echo "package=$prefix/node_modules/@red-king-software/gambit" >> "$GITHUB_OUTPUT"
+    - id: run
+      shell: bash
+      env:
+        GAMBIT_PACKAGE: ${{ steps.install.outputs.package }}
+        GAMBIT_URL: ${{ inputs.url }}
+        GAMBIT_PAGES: ${{ inputs.pages }}
+        GAMBIT_DEVICE: ${{ inputs.device }}
+        GAMBIT_FAIL_ON: ${{ inputs.fail-on }}
+        GAMBIT_BUDGET: ${{ inputs.budget }}
+        GAMBIT_LANG: ${{ inputs.lang }}
+        GAMBIT_ARTIFACT: ${{ inputs.upload-reports == 'true' && inputs.artifact-name || '' }}
+      run: node "$GITHUB_ACTION_PATH/src/run.mjs"
+    - if: always() && inputs.upload-reports == 'true' && steps.run.outputs.report-dir != ''
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: ${{ inputs.artifact-name }}
+        path: ${{ steps.run.outputs.report-dir }}
+        if-no-files-found: ignore
+    - if: always() && steps.run.outputs.exit-code != '' && steps.run.outputs.exit-code != '0'
+      shell: bash
+      env:
+        CODE: ${{ steps.run.outputs.exit-code }}
+      run: exit "$CODE"

@@ -1,0 +1,30 @@
+# Measures the store after each deploy of the theme, and the run fails when an app or tag gets
+# heavy or apps and tags take more than 2 seconds of processor time.
+name: Theme
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      # Publish the theme here, for example with Shopify CLI (shopify theme push).
+
+  speed:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: Red-King-Software/gambit-action@v1
+        with:
+          url: |
+            yourstore.com
+            yourstore.com/products/your-best-seller
+          fail-on: heavy
+          budget: time=2s
